@@ -5,7 +5,7 @@ Tags: thumbnail, rebuild, regenerate, image, optimize
 Requires at least: 5.7
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 2.3.1
+Stable tag: 2.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,6 +110,12 @@ To have it behave as it did before, cutting every size the moment such a field i
 `add_filter( 'ajax_thumbnail_rebuild_on_demand_while_enumerating', '__return_true' );`
 
 == Changelog ==
+
+= 2.3.2 =
+
+* The WebP and AVIF quality settings are what the copies are written at. WordPress puts an image editor's quality back to its own default as soon as the output format differs from the input, so a quality set on the editor never reached a copy written from a JPEG or PNG: every WebP came out at 86 and every AVIF at 82, whatever the settings said. AVIF at 82 is a good deal heavier than WebP at 86, which made the AVIF the bigger file more often than not - and, being offered first, the one browsers downloaded. New copies now follow the settings (82 for WebP and 60 for AVIF unless changed); a copy already on disk keeps its quality until the file it was made from is written again, as a thumbnail rebuild does for every size but the full one.
+* An AVIF that is not lighter than the WebP beside it is not kept, so the browser is handed the lighter file. Copies are now written in reverse order of offer - WebP before AVIF - so the comparison can be made, and a heavy AVIF already on disk goes the next time its file is converted.
+* A format is no longer offered for an image whose sizes it covers only in part. Where the srcset could not be fully mapped, the `<source>` was given the one file it had, and since a `<source>` wins over the `<img>`, every slot on the page got that single size. That format is now left out for the image, and the next one - or the `<img>` itself - offers the sizes in full.
 
 = 2.3.1 =
 
@@ -318,6 +324,10 @@ Fixed:
 6. AVIF and WebP copies of every generated image, served through a picture element.
 
 == Upgrade Notice ==
+
+= 2.3.2 =
+
+The WebP and AVIF quality settings now take effect - copies had been written at WordPress's defaults, which made many AVIFs heavier than their WebP. Rebuilding thumbnails rewrites the copies of every size at the set quality.
 
 = 2.3.1 =
 

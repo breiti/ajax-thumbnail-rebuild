@@ -209,7 +209,8 @@ abstract class ATR_Copies {
 
 		$sources = self::source_files( $metadata, $file );
 
-		foreach ( $formats as $format ) {
+		// The fallbacks first: a format is only kept where it beats the one after it.
+		foreach ( array_reverse( $formats ) as $format ) {
 			$written = array();
 
 			foreach ( $sources as $path ) {
@@ -256,13 +257,20 @@ abstract class ATR_Copies {
 	 * @param string $path Absolute path of the source image.
 	 */
 	public static function convert_all( string $path ): void {
-		foreach ( self::enabled_formats() as $format ) {
+		// The fallbacks first: a format is only kept where it beats the one after it.
+		foreach ( array_reverse( self::enabled_formats() ) as $format ) {
 			$format::convert( $path );
 		}
 	}
 
 	/**
-	 * Convert one file, unless the result would be no smaller than the original.
+	 * Convert one file, unless the result would be no smaller than the original,
+	 * or than the copy a browser would otherwise be given.
+	 *
+	 * A browser takes the first <source> it can read, so an AVIF in front of a
+	 * lighter WebP only makes the page heavier. Formats later in the offer order
+	 * have to be written first for that comparison - generate_for_attachment()
+	 * and convert_all() do so.
 	 *
 	 * @param string $path Absolute path of the source image.
 	 * @return bool Whether a copy in this format exists for this file afterwards.
@@ -281,8 +289,8 @@ abstract class ATR_Copies {
 		$target = $path . static::SUFFIX;
 
 		if ( file_exists( $target ) && filemtime( $target ) >= filemtime( $path ) ) {
-			// Already converted and still current.
-			return true;
+			// Already converted and still current - but perhaps heavier than a fallback written since.
+			return static::keep_if_lighter( $target, $path );
 		}
 
 		if ( ! self::supported( static::MIME ) ) {
@@ -295,9 +303,22 @@ abstract class ATR_Copies {
 			return false;
 		}
 
-		$editor->set_quality( self::quality() );
+		/* The editor puts its quality back to WordPress's default for the output
+		   format as soon as that differs from the input, so a quality set on the
+		   editor never reaches the copy. The filter it reads the default from does. */
+		$quality = self::quality();
+		$mime    = static::MIME;
+		$pin     = static function ( $default, $output_mime ) use ( $quality, $mime ) {
+			return $output_mime === $mime ? $quality : $default;
+		};
 
-		$saved = $editor->save( $target, static::MIME );
+		add_filter( 'wp_editor_set_quality', $pin, PHP_INT_MAX, 2 );
+
+		try {
+			$saved = $editor->save( $target, static::MIME );
+		} finally {
+			remove_filter( 'wp_editor_set_quality', $pin, PHP_INT_MAX );
+		}
 
 		if ( is_wp_error( $saved ) || empty( $saved['path'] ) ) {
 			return false;
@@ -309,6 +330,32 @@ abstract class ATR_Copies {
 			wp_delete_file( $saved['path'] );
 
 			return false;
+		}
+
+		return static::keep_if_lighter( $saved['path'], $path );
+	}
+
+	/**
+	 * Keep a copy only if it is lighter than every copy offered after it.
+	 *
+	 * @param string $copy Path of this format's copy.
+	 * @param string $path Path of the file it is a copy of.
+	 * @return bool Whether the copy is still there.
+	 */
+	private static function keep_if_lighter( string $copy, string $path ): bool {
+		$formats  = self::enabled_formats();
+		$position = array_search( static::class, $formats, true );
+		$after    = false === $position ? array() : array_slice( $formats, $position + 1 );
+		$size     = (int) filesize( $copy );
+
+		foreach ( $after as $format ) {
+			$fallback = $path . $format::SUFFIX;
+
+			if ( file_exists( $fallback ) && filesize( $fallback ) <= $size ) {
+				wp_delete_file( $copy );
+
+				return false;
+			}
 		}
 
 		return true;
@@ -406,6 +453,13 @@ abstract class ATR_Copies {
 
 			// Empty when any candidate has no copy: a mixed srcset would 404 half the time.
 			$candidates = $srcset ? $format::copy_srcset( $srcset ) : '';
+
+			/* Nor is the one file it does have a stand-in for the srcset: a <source> wins
+			   over the <img>, and every slot would get that one size. The next format,
+			   or the <img> itself, offers the sizes in full. */
+			if ( $srcset && ! $candidates ) {
+				continue;
+			}
 			$attributes = array( sprintf( 'type="%s" srcset="%s"', esc_attr( $format::MIME ), esc_attr( $candidates ?: $src ) ) );
 
 			/* sizes only means something beside a srcset with width descriptors, which is
