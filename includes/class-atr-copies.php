@@ -381,6 +381,13 @@ abstract class ATR_Copies {
 			return $html;
 		}
 
+		/* WooCommerce swaps the main product image when a variation is chosen, by
+		   rewriting src and srcset of the <img>. A <source> in front of it would win
+		   over both, and the picture would never change. */
+		if ( false !== strpos( $html, 'data-large_image=' ) ) {
+			return $html;
+		}
+
 		if ( ! preg_match( '/\ssrc=["\']([^"\']+)["\']/', $html, $match ) ) {
 			return $html;
 		}
@@ -452,10 +459,19 @@ abstract class ATR_Copies {
 	 */
 	public static function copy_url( string $url ): string {
 		$uploads = wp_get_upload_dir();
-		$base    = set_url_scheme( $uploads['baseurl'] );
-		$clean   = set_url_scheme( strtok( $url, '?' ) );
+		$baseurl = $uploads['baseurl'];
+		$clean   = strtok( $url, '?' );
 
-		if ( 0 !== strpos( $clean, $base ) ) {
+		if ( preg_match( '#^/[^/]#', $clean ) ) {
+			// Some themes print root-relative addresses; the copy gets one as well.
+			$baseurl = (string) wp_parse_url( $baseurl, PHP_URL_PATH );
+			$base    = $baseurl;
+		} else {
+			$base  = set_url_scheme( $baseurl );
+			$clean = set_url_scheme( $clean );
+		}
+
+		if ( 0 !== strpos( $clean, $base . '/' ) ) {
 			return '';
 		}
 
@@ -466,6 +482,6 @@ abstract class ATR_Copies {
 			return '';
 		}
 
-		return $uploads['baseurl'] . '/' . $relative . static::SUFFIX;
+		return $baseurl . '/' . $relative . static::SUFFIX;
 	}
 }

@@ -5,7 +5,7 @@ Tags: thumbnail, rebuild, regenerate, image, optimize
 Requires at least: 5.7
 Requires PHP: 7.4
 Tested up to: 7.1
-Stable tag: 2.3.0
+Stable tag: 2.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,6 +110,12 @@ To have it behave as it did before, cutting every size the moment such a field i
 `add_filter( 'ajax_thumbnail_rebuild_on_demand_while_enumerating', '__return_true' );`
 
 == Changelog ==
+
+= 2.3.1 =
+
+* WebP and AVIF copies are served on themes that print image addresses without the domain (`/wp-content/uploads/photo.jpg`, as Sage-based themes do). The address was compared with the full uploads address, never matched, and the copies sat on disk unused. Root-relative addresses now get a root-relative copy; an address on another host, with or without a scheme, is still left alone.
+* WooCommerce product gallery images are no longer wrapped in `<picture>`. Choosing a variation swaps the main image by rewriting the `<img>`, and the `<source>` in front of it won over the new image, so the picture never changed. Gallery images are served as the theme prints them; every other image still gets its copies.
+* The 2.3.0 entry below said `wp atr optimize` counts images it will send to a service; it counts files, each of which the service counts against its quota.
 
 = 2.3.0 =
 
@@ -312,6 +318,10 @@ Fixed:
 6. AVIF and WebP copies of every generated image, served through a picture element.
 
 == Upgrade Notice ==
+
+= 2.3.1 =
+
+WebP and AVIF copies now reach visitors on themes that print image addresses without the domain, and choosing a WooCommerce variation changes the product image again on sites serving copies.
 
 = 2.3.0 =
 
